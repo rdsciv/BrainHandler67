@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BrainPath — Dyscalculia & Dysgraphia Practice</title>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700;7..72,800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #FFF8F0; font-family: 'Literata', Georgia, serif; min-height: 100vh; }
+  button { font-family: 'Literata', Georgia, serif; cursor: pointer; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const C = {
+  bg:"#FFF8F0", bgWarm:"#FFF1E6", card:"#FFFFFF", primary:"#E8654A", primaryLight:"#FDECE8",
+  secondary:"#4A8FE8", secondaryLight:"#E8F1FD", success:"#3CB371", successLight:"#E6F5ED",
+  warning:"#F0A030", warningLight:"#FFF3E0", text:"#2D2A26", textMuted:"#8A8580",
+  border:"#E8E0D8", purple:"#7C5CBF", purpleLight:"#F0EBF8"
+};
+
+const TOTAL = 10;
+
+function genNumberSense(d) {
+  const types = ["compare","estimate","sequence","place_value"];
+  const t = types[Math.floor(Math.random()*types.length)];
+  if (t==="compare") {
+    const mx = d===1?20:d===2?100:1000;
+    const a = Math.floor(Math.random()*mx)+1;
+    let b = Math.floor(Math.random()*mx)+1;
+    while(b===a) b = Math.floor(Math.random()*mx)+1;
+    return { type:"compare", question:"Which is larger?", a, b, answer:a>b?"a":"b",
+      options:[{label:`${a}`,value:"a"},{label:`${b}`,value:"b"}] };
+  }
+  if (t==="estimate") {
+    const count = d===1?Math.floor(Math.random()*8)+3:d===2?Math.floor(Math.random()*15)+8:Math.floor(Math.random()*25)+15;
+    const ch = [count, count+Math.ceil(count*0.4), count-Math.ceil(count*0.35), count+Math.ceil(count*0.7)].sort(()=>Math.random()-0.5);
+    return { type:"estimate", question:"How many dots do you see?", count, answer:count.toString(),
+      options:ch.map(c=>({label:`${c}`,value:c.toString()})) };
+  }
+  if (t==="sequence") {
+    const step = d===1?[1,2,5,10][Math.floor(Math.random()*4)]:d===2?[3,4,6,7][Math.floor(Math.random()*4)]:[9,11,12,15][Math.floor(Math.random()*4)];
+    const start = Math.floor(Math.random()*20)+1;
+    const seq = Array.from({length:5},(_,i)=>start+step*i);
+    const mi = Math.floor(Math.random()*3)+1;
+    const ans = seq[mi];
+    const display = seq.map((n,i)=>i===mi?"?":n);
+    const choices = [...new Set([ans, ans+step, ans-1, ans+2])].slice(0,4).sort(()=>Math.random()-0.5);
+    return { type:"sequence", question:"What number is missing?", display, answer:ans.toString(),
+      options:choices.map(c=>({label:`${c}`,value:c.toString()})) };
+  }
+  const num = d===1?Math.floor(Math.random()*90)+10:d===2?Math.floor(Math.random()*900)+100:Math.floor(Math.random()*9000)+1000;
+  const digits = num.toString().split("");
+  const placeNames = ["ones","tens","hundreds","thousands"];
+  const pi = Math.floor(Math.random()*digits.length);
+  const pd = parseInt(digits[digits.length-1-pi]);
+  const pn = placeNames[pi];
+  const choices = [...new Set([pd,(pd+3)%10,(pd+5)%10,(pd+7)%10])].slice(0,4).sort(()=>Math.random()-0.5);
+  return { type:"place_value", question:`What digit is in the ${pn} place of ${num}?`, answer:pd.toString(),
+    options:choices.map(c=>({label:`${c}`,value:c.toString()})) };
+}
+
+function genMathOp(d) {
+  const ops = d===1?["+","-"]:["+","-","×"];
+  const op = ops[Math.floor(Math.random()*ops.length)];
+  let a,b,answer;
+  if(op==="+"){const mx=d===1?10:d===2?50:200;a=Math.floor(Math.random()*mx)+1;b=Math.floor(Math.random()*mx)+1;answer=a+b;}
+  else if(op==="-"){const mx=d===1?10:d===2?50:200;a=Math.floor(Math.random()*mx)+1;b=Math.floor(Math.random()*a)+1;answer=a-b;}
+  else{const mx=d===1?5:d===2?12:20;a=Math.floor(Math.random()*mx)+1;b=Math.floor(Math.random()*mx)+1;answer=a*b;}
+  const wrong=[answer+Math.ceil(Math.random()*5),answer-Math.ceil(Math.random()*5),answer+Math.ceil(Math.random()*10)].filter(w=>w!==answer&&w>=0);
+  const choices=[...new Set([answer,...wrong])].slice(0,4).sort(()=>Math.random()-0.5);
+  return { type:"math", question:`${a} ${op} ${b} = ?`, answer:answer.toString(),
+    options:choices.map(c=>({label:`${c}`,value:c.toString()})) };
+}
+
+function genWriting(d) {
+  const types=["mirror","letter_match","word_order","spelling"];
+  const t=types[Math.floor(Math.random()*types.length)];
+  if(t==="mirror"){
+    const pairs=[["b","d"],["p","q"],["m","w"],["n","u"],["6","9"],["saw","was"],["on","no"]];
+    const pair=pairs[Math.floor(Math.random()*pairs.length)];
+    const correct=pair[Math.floor(Math.random()*2)];
+    return{type:"mirror",question:`Which one is "${correct}"?`,answer:correct,
+      options:[{label:pair[0],value:pair[0]},{label:pair[1],value:pair[1]}]};
+  }
+  if(t==="letter_match"){
+    const pairs=[{u:"A",l:"a"},{u:"B",l:"b"},{u:"D",l:"d"},{u:"G",l:"g"},{u:"R",l:"r"},{u:"Q",l:"q"}];
+    const target=pairs[Math.floor(Math.random()*pairs.length)];
+    const dist=pairs.filter(p=>p.u!==target.u).sort(()=>Math.random()-0.5).slice(0,3);
+    const choices=[target,...dist].sort(()=>Math.random()-0.5);
+    return{type:"letter_match",question:`Which lowercase letter matches "${target.u}"?`,answer:target.l,
+      options:choices.map(c=>({label:c.l,value:c.l}))};
+  }
+  if(t==="word_order"){
+    const sentences=[["The","cat","sat","down"],["I","like","to","read"],["She","ran","very","fast"],["We","went","to","school"],["Birds","fly","in","the","sky"],["He","ate","a","big","apple"]];
+    const sentence=sentences[Math.floor(Math.random()*sentences.length)];
+    return{type:"word_order",question:"Put these words in the right order:",
+      words:[...sentence].sort(()=>Math.random()-0.5),answer:sentence.join(" "),correctOrder:sentence};
+  }
+  const words=d===1
+    ?[{word:"because",wrong:["becuse","becaus","becase"]},{word:"friend",wrong:["freind","frend","freand"]},{word:"said",wrong:["sed","siad","sayd"]}]
+    :[{word:"through",wrong:["thru","thrugh","throgh"]},{word:"enough",wrong:["enuff","enugh","enogh"]},{word:"beautiful",wrong:["beautful","beatiful","beutiful"]}];
+  const item=words[Math.floor(Math.random()*words.length)];
+  const choices=[item.word,...item.wrong].sort(()=>Math.random()-0.5);
+  return{type:"spelling",question:"Which spelling is correct?",answer:item.word,
+    options:choices.map(c=>({label:c,value:c}))};
+}
+
+function DotCloud({count}){
+  const [dots]=useState(()=>{
+    const d=[];for(let i=0;i<count;i++){
+      d.push({x:10+Math.random()*80,y:10+Math.random()*80,size:8+Math.random()*6,
+        color:["#E8654A","#4A8FE8","#3CB371","#F0A030","#7C5CBF"][Math.floor(Math.random()*5)]});
+    }return d;
+  });
+  return(
+    <div style={{width:"100%",height:160,position:"relative",background:"#FAFAFA",borderRadius:12,overflow:"hidden",border:`1px solid ${C.border}`}}>
+      {dots.map((dot,i)=>(
+        <div key={i} style={{position:"absolute",left:`${dot.x}%`,top:`${dot.y}%`,width:dot.size,height:dot.size,borderRadius:"50%",background:dot.color,transform:"translate(-50%,-50%)"}}/>
+      ))}
+    </div>
+  );
+}
+
+function WordOrder({exercise,onAnswer}){
+  const[selected,setSelected]=useState([]);
+  const[available,setAvailable]=useState(exercise.words);
+  useEffect(()=>{setSelected([]);setAvailable(exercise.words);},[exercise]);
+  const add=(w,i)=>{setSelected(s=>[...s,w]);setAvailable(a=>a.filter((_,j)=>j!==i));};
+  const remove=(w,i)=>{setAvailable(a=>[...a,w]);setSelected(s=>s.filter((_,j)=>j!==i));};
+  return(
+    <div>
+      <div style={{minHeight:48,padding:"10px 14px",background:C.bgWarm,borderRadius:10,marginBottom:14,display:"flex",flexWrap:"wrap",gap:8,border:`2px dashed ${C.border}`}}>
+        {selected.length===0&&<span style={{color:C.textMuted,fontSize:14}}>Tap words to build the sentence...</span>}
+        {selected.map((w,i)=>(
+          <button key={i} onClick={()=>remove(w,i)} style={{padding:"6px 14px",borderRadius:8,border:`2px solid ${C.primary}`,background:C.primaryLight,color:C.primary,fontWeight:600,fontSize:16}}>{w}</button>
+        ))}
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:14}}>
+        {available.map((w,i)=>(
+          <button key={i} onClick={()=>add(w,i)} style={{padding:"6px 14px",borderRadius:8,border:`2px solid ${C.border}`,background:C.card,color:C.text,fontWeight:600,fontSize:16,transition:"all 0.15s"}}>{w}</button>
+        ))}
+      </div>
+      {selected.length===exercise.words.length&&(
+        <button onClick={()=>onAnswer(selected.join(" "))} style={{padding:"10px 28px",borderRadius:10,border:"none",background:C.primary,color:"#fff",fontWeight:700,fontSize:16}}>Check Answer</button>
+      )}
+    </div>
+  );
+}
+
+function MultiChoice({options,onSelect,disabled,selected,correctAnswer}){
+  return(
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+      {options.map(opt=>{
+        let bg=C.card,border=C.border,color=C.text;
+        if(disabled&&selected===opt.value){
+          if(opt.value===correctAnswer){bg=C.successLight;border=C.success;color=C.success;}
+          else{bg="#FDE8E8";border="#E84A4A";color="#E84A4A";}
+        }else if(disabled&&opt.value===correctAnswer){bg=C.successLight;border=C.success;color=C.success;}
+        return(
+          <button key={opt.value} onClick={()=>!disabled&&onSelect(opt.value)} disabled={disabled}
+            style={{padding:"14px 10px",borderRadius:12,border:`2.5px solid ${border}`,background:bg,color,fontWeight:700,
+              fontSize:opt.label.length>6?16:22,cursor:disabled?"default":"pointer",transition:"all 0.2s",letterSpacing:opt.label.length<=2?1:0}}>
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ProgressBar({current,total,correct}){
+  return(
+    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:18}}>
+      <div style={{flex:1,height:8,background:C.border,borderRadius:4,overflow:"hidden"}}>
+        <div style={{width:`${(current/total)*100}%`,height:"100%",background:`linear-gradient(90deg,${C.primary},${C.warning})`,borderRadius:4,transition:"width 0.4s ease"}}/>
+      </div>
+      <span style={{fontSize:13,color:C.textMuted,fontWeight:600,fontFamily:"'DM Mono',monospace",minWidth:60,textAlign:"right"}}>{correct}/{current} ✓</span>
+    </div>
+  );
+}
+
+const MODES=[
+  {id:"number",label:"Number Sense",icon:"🔢",color:C.primary,bg:C.primaryLight,desc:"Comparing, estimating, sequences"},
+  {id:"math",label:"Math Ops",icon:"➕",color:C.secondary,bg:C.secondaryLight,desc:"Addition, subtraction, multiplication"},
+  {id:"writing",label:"Letters & Words",icon:"✏️",color:C.purple,bg:C.purpleLight,desc:"Mirror letters, spelling, word order"},
+];
+
+function App(){
+  const[screen,setScreen]=useState("home");
+  const[mode,setMode]=useState(null);
+  const[difficulty,setDifficulty]=useState(1);
+  const[exercise,setExercise]=useState(null);
+  const[qNum,setQNum]=useState(0);
+  const[correct,setCorrect]=useState(0);
+  const[selected,setSelected]=useState(null);
+  const[feedback,setFeedback]=useState(null);
+  const[results,setResults]=useState([]);
+
+  const gen=useCallback((m,d)=>{
+    if(m==="number")return genNumberSense(d);
+    if(m==="math")return genMathOp(d);
+    return genWriting(d);
+  },[]);
+
+  const start=(m)=>{
+    setMode(m);setScreen("practice");setQNum(1);setCorrect(0);
+    setSelected(null);setFeedback(null);setResults([]);setExercise(gen(m,difficulty));
+  };
+
+  const answer=(v)=>{
+    setSelected(v);
+    const ok=v===exercise.answer;
+    setFeedback(ok?"correct":"incorrect");
+    if(ok)setCorrect(c=>c+1);
+    setResults(r=>[...r,{correct:ok,type:exercise.type}]);
+    setTimeout(()=>{
+      if(qNum>=TOTAL){setScreen("results");}
+      else{setQNum(n=>n+1);setExercise(gen(mode,difficulty));setSelected(null);setFeedback(null);}
+    },1200);
+  };
+
+  const modeInfo=MODES.find(m=>m.id===mode);
+
+  if(screen==="home"){
+    return(
+      <div style={{maxWidth:440,margin:"0 auto",padding:"40px 16px 40px"}}>
+        <div style={{textAlign:"center",marginBottom:36}}>
+          <div style={{fontSize:48,marginBottom:8}}>🧠</div>
+          <h1 style={{fontSize:28,fontWeight:800,color:C.text,margin:"0 0 6px",letterSpacing:-0.5}}>BrainPath</h1>
+          <p style={{color:C.textMuted,fontSize:15,margin:0,lineHeight:1.5}}>Practice exercises for dyscalculia & dysgraphia</p>
+        </div>
+        <div style={{background:C.card,borderRadius:14,padding:"16px 18px",marginBottom:20,border:`1px solid ${C.border}`}}>
+          <div style={{fontSize:13,fontWeight:700,color:C.textMuted,textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>Difficulty</div>
+          <div style={{display:"flex",gap:8}}>
+            {[1,2,3].map(d=>(
+              <button key={d} onClick={()=>setDifficulty(d)}
+                style={{flex:1,padding:"10px 0",borderRadius:10,border:difficulty===d?`2.5px solid ${C.primary}`:`2px solid ${C.border}`,
+                  background:difficulty===d?C.primaryLight:C.card,color:difficulty===d?C.primary:C.textMuted,fontWeight:700,fontSize:14,transition:"all 0.2s"}}>
+                {d===1?"Easy":d===2?"Medium":"Hard"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          {MODES.map(m=>(
+            <button key={m.id} onClick={()=>start(m.id)}
+              style={{display:"flex",alignItems:"center",gap:16,padding:"18px 20px",borderRadius:14,border:`1px solid ${C.border}`,background:C.card,textAlign:"left",transition:"all 0.2s"}}>
+              <div style={{width:52,height:52,borderRadius:13,background:m.bg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:26,flexShrink:0}}>{m.icon}</div>
+              <div>
+                <div style={{fontWeight:700,fontSize:17,color:C.text}}>{m.label}</div>
+                <div style={{fontSize:13,color:C.textMuted,marginTop:2}}>{m.desc}</div>
+              </div>
+              <div style={{marginLeft:"auto",color:C.border,fontSize:20}}>→</div>
+            </button>
+          ))}
+        </div>
+        <p style={{textAlign:"center",fontSize:12,color:C.textMuted,marginTop:28,lineHeight:1.5}}>{TOTAL} questions per session</p>
+      </div>
+    );
+  }
+
+  if(screen==="results"){
+    const pct=Math.round((correct/TOTAL)*100);
+    const emoji=pct>=80?"🎉":pct>=50?"💪":"🌱";
+    const msg=pct>=80?"Excellent work!":pct>=50?"Good effort — keep going!":"Practice makes progress!";
+    return(
+      <div style={{maxWidth:440,margin:"0 auto",padding:"50px 16px 40px",textAlign:"center"}}>
+        <div style={{fontSize:64,marginBottom:12}}>{emoji}</div>
+        <h2 style={{fontSize:26,fontWeight:800,color:C.text,margin:"0 0 6px"}}>{msg}</h2>
+        <p style={{fontSize:15,color:C.textMuted,margin:"0 0 28px"}}>{modeInfo?.label} • {difficulty===1?"Easy":difficulty===2?"Medium":"Hard"}</p>
+        <div style={{background:C.card,borderRadius:16,padding:28,border:`1px solid ${C.border}`,marginBottom:24}}>
+          <div style={{fontSize:48,fontWeight:800,color:pct>=70?C.success:C.primary}}>{pct}%</div>
+          <div style={{fontSize:15,color:C.textMuted,marginTop:4}}>{correct} of {TOTAL} correct</div>
+          <div style={{display:"flex",justifyContent:"center",gap:6,marginTop:18,flexWrap:"wrap"}}>
+            {results.map((r,i)=>(
+              <div key={i} style={{width:28,height:28,borderRadius:7,background:r.correct?C.successLight:"#FDE8E8",color:r.correct?C.success:"#E84A4A",
+                display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}>{r.correct?"✓":"✗"}</div>
+            ))}
+          </div>
+        </div>
+        <div style={{display:"flex",gap:10}}>
+          <button onClick={()=>start(mode)} style={{flex:1,padding:"14px 0",borderRadius:12,border:"none",background:C.primary,color:"#fff",fontWeight:700,fontSize:16}}>Try Again</button>
+          <button onClick={()=>setScreen("home")} style={{flex:1,padding:"14px 0",borderRadius:12,border:`2px solid ${C.border}`,background:C.card,color:C.text,fontWeight:700,fontSize:16}}>Home</button>
+        </div>
+      </div>
+    );
+  }
+
+  return(
+    <div style={{maxWidth:440,margin:"0 auto",padding:"24px 16px 40px"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+        <button onClick={()=>setScreen("home")} style={{background:"none",border:"none",fontSize:14,color:C.textMuted,fontWeight:600,padding:"6px 0"}}>← Back</button>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <span style={{fontSize:18}}>{modeInfo?.icon}</span>
+          <span style={{fontWeight:700,fontSize:15,color:C.text}}>{modeInfo?.label}</span>
+        </div>
+        <span style={{fontSize:13,color:C.textMuted,fontFamily:"'DM Mono',monospace",fontWeight:500}}>{qNum}/{TOTAL}</span>
+      </div>
+      <ProgressBar current={qNum-1+(feedback?1:0)} total={TOTAL} correct={correct}/>
+      <div style={{background:C.card,borderRadius:18,padding:"24px 22px",border:`1px solid ${C.border}`,boxShadow:"0 2px 12px rgba(0,0,0,0.04)"}}>
+        {feedback&&(
+          <div style={{padding:"10px 16px",borderRadius:10,marginBottom:16,
+            background:feedback==="correct"?C.successLight:"#FDE8E8",color:feedback==="correct"?C.success:"#E84A4A",
+            fontWeight:700,fontSize:15,textAlign:"center",animation:"fadeIn 0.3s ease"}}>
+            {feedback==="correct"?"✓ Correct!":`✗ The answer was ${exercise.answer}`}
+          </div>
+        )}
+        <h3 style={{fontSize:19,fontWeight:700,color:C.text,margin:"0 0 18px",lineHeight:1.4}}>{exercise.question}</h3>
+        {exercise.type==="estimate"&&<div style={{marginBottom:18}}><DotCloud count={exercise.count}/></div>}
+        {exercise.type==="sequence"&&(
+          <div style={{display:"flex",gap:8,marginBottom:18,justifyContent:"center",flexWrap:"wrap"}}>
+            {exercise.display.map((n,i)=>(
+              <div key={i} style={{width:48,height:48,borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:18,
+                background:n==="?"?C.warningLight:"#F5F3F0",color:n==="?"?C.warning:C.text,
+                border:n==="?"?`2px dashed ${C.warning}`:`1px solid ${C.border}`,fontFamily:"'DM Mono',monospace"}}>{n}</div>
+            ))}
+          </div>
+        )}
+        {exercise.type==="word_order"
+          ?<WordOrder exercise={exercise} onAnswer={answer}/>
+          :<MultiChoice options={exercise.options} onSelect={answer} disabled={!!feedback} selected={selected} correctAnswer={exercise.answer}/>
+        }
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
